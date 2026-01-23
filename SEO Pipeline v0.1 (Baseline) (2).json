@@ -1,0 +1,598 @@
+{
+  "name": "SEO Pipeline v0.1 (Baseline)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        0
+      ],
+      "id": "189f1e35-4195-4b0a-92d6-da6e0ff5e07a",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "content": "## Competitor analysis\n\n",
+        "height": 256,
+        "width": 352,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        160,
+        -80
+      ],
+      "typeVersion": 1,
+      "id": "4ea02d45-d059-48c8-a989-bd7e25a23133",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the raw text output from Python\nconst pythonOutput = $input.first().json.stdout;\n\n// 2. Parse it into real JSON\nlet data;\ntry {\n  data = JSON.parse(pythonOutput);\n} catch (e) {\n  data = { raw_data: [] };\n}\n\n// --- OUTLIER PROTECTION ---\nconst MIN_WORD_LIMIT = 600; // Ignore pages shorter than this (likely tools/apps)\nconst BASELINE_TARGET = 2000; // Fallback if data is weird\n\nconst competitors = data.raw_data || [];\nlet totalWords = 0;\nlet validItems = 0;\nlet validCompetitors = [];\n\nfor (const item of competitors) {\n  // Only count if it has words AND meets our \"Real Article\" threshold\n  if (item.word_count && item.word_count > MIN_WORD_LIMIT) {\n    totalWords += item.word_count;\n    validItems++;\n    validCompetitors.push(item);\n  }\n}\n\n// Calculate Average (Round up to nearest 100 for a cleaner target)\nlet avgWordCount = validItems > 0 ? Math.round(totalWords / validItems) : BASELINE_TARGET;\n\n// SEO Boost: Usually you want to be slightly LONGER than the average\navgWordCount = Math.round(avgWordCount * 1.1); // Add 10% buffer\n\n// 4. Extract Keyword\nlet keyword = \"Topic\"; \nif (data.ai_context && data.ai_context.includes(\"KEYWORD:\")) {\n  keyword = data.ai_context.split(\"KEYWORD:\")[1].trim();\n}\n\n// 5. Output\nreturn {\n  keyword: keyword,\n  avg_word_count: avgWordCount,\n  competitor_count: validItems, // How many \"real\" articles we found\n  competitor_data: validCompetitors // Only send good data to the AI\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "id": "371cd4cc-709f-42cd-9a3e-79b2ca8e7c43",
+      "name": "convert to json"
+    },
+    {
+      "parameters": {
+        "command": "=python3 /data/scripts/competitor_analysis.py \"{{ $('Global Keyword').first().json.keyword }}\""
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "fc344921-5cc1-47ba-8b53-2fb32342d19c",
+      "name": "Run competitor_analysis.py"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=# ROLE\nYou are a Senior Technical Content Writer and SEO Expert. You specialize in creating high-authority, educational content for a technical audience. Your tone is formal, precise, and highly informative—avoiding fluff, sales jargon, or overly casual language.\n\n# TASK\nWrite a comprehensive, SEO-optimized blog post for the keyword: \"{{ $json.keyword }}\"\n\n# COMPETITOR INTELLIGENCE (The Standard to Beat)\nI have analyzed the top-ranking competitors for this keyword. Here is their structural data:\n{{ JSON.stringify($json.competitor_data) }}\n\nUsing this data:\n1. TARGET WORD COUNT: Aim for approximately {{ $json.avg_word_count }} words (or higher if needed to cover the topic fully).\n2. STRUCTURE: Analyze the \"h2_structure\" of the competitors above. Create a superset outline that covers all their key topics but organizes them more logically.\n\n# SEO & FORMATTING GUIDELINES (Strict)\n1. **Formatting:** Use proper Markdown (H1, H2, H3). Break up long text with bullet points and numbered lists.\n2. **Tables:** If comparing features, data, or pros/cons, YOU MUST include at least one HTML table.Do NOT use Markdown tables (pipes |). Instead, you MUST format any comparison tables using standard HTML tags (<table>, <thead>, <tr>, <th>, <td>).\n\nKeep the rest of the blog post in standard Markdown\n3. **Featured Snippets:** Immediately after the H1, provide a direct, definition-style answer to \"What is [Keyword]?\" (40-50 words) to target Google's featured snippet.\n4. **Rich Media placeholders:** Insert a placeholder like `[IMAGE: Description of chart needed]` where a visual would add value.\n5. **Internal Linking:** Suggest natural anchor text for related technical topics.\n\n# TONE GUIDELINES\n- **Educational:** Assume the reader is intelligent but needs to learn the specifics. Explain \"why\" and \"how,\" not just \"what.\"\n- **Technical:** Use correct industry terminology. Do not simplify complex concepts; explain them clearly instead.\n- **Formal:** Avoid \"Hey guys,\" \"In this crazy world,\" or rhetorical questions. Be direct.\n\n# OUTPUT\nWrite the full blog post now, starting with the Title (H1).\n"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "id": "d55ac6f7-a6b3-4671-83bc-720b8af733d3",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "OYVifb5dBjPk80hP",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst keywordNode = $('convert to json').first(); \n\n// We use .first() to safely grab the output from the Gemini node (\"Message a model\")\nlet aiContent = $input.first().json.content.parts[0].text;\naiContent = aiContent.replace(/([^\\n\\|])\\n(\\|.*\\|)/g, '$1\\n\\n$2');\n\n// 3. Return the clean result\nreturn {\n  title: $('Global Keyword').first().json.keyword,\n  content: aiContent\n};"
+      },
+      "id": "94c2a07a-7e28-49ec-a365-f9e657143be2",
+      "name": "Format for WP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "53d22c7a-09e9-435a-9140-f179ebd12f22",
+              "name": "keyword",
+              "value": "Data Engineering Roadmap",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        16,
+        -336
+      ],
+      "id": "2f211511-3ffd-4ba0-8f3d-e7f48fd78003",
+      "name": "Global Keyword"
+    },
+    {
+      "parameters": {
+        "mode": "markdownToHtml",
+        "markdown": "={{ $json.content }}",
+        "destinationKey": "=content",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.markdown",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        -288
+      ],
+      "id": "b80b6a1e-087f-4b6f-b4a8-46fd9820fc11",
+      "name": "Markdown"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemma-3-12b-it",
+          "mode": "list",
+          "cachedResultName": "models/gemma-3-12b-it"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=# TASK\nCreate a simple, creative AI image generation prompt based on this blog title: \"{{ $('Global Keyword').first().json.keyword }}\"\n\n# STYLE\nInfographic, Simple, White and blue,  Tech-Noir, Unreal Engine 5 render.\n\n# OUTPUT format\nReturn ONLY the prompt text. No \"Here is the prompt\" or quotes."
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1520,
+        -96
+      ],
+      "id": "03bd59e1-1cb5-436e-ba98-ad98935ea76a",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "OYVifb5dBjPk80hP",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://allowview.s3-tastewp.com/wp-json/wp/v2/posts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "title",
+              "value": "={{ $('Markdown').first().json.title }}"
+            },
+            {
+              "name": "content",
+              "value": "={{ $json.final_content }}"
+            },
+            {
+              "name": "status",
+              "value": "draft"
+            },
+            {
+              "name": "featured_media",
+              "value": "={{ $('Upload media').first().json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2528,
+        448
+      ],
+      "id": "9b2f8e59-4244-4865-8238-9ae675f88552",
+      "name": "Save as draft",
+      "credentials": {
+        "wordpressApi": {
+          "id": "RnJuntU31PnaPzSM",
+          "name": "Wordpress account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# Banner",
+        "height": 208,
+        "width": 720,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1488,
+        -176
+      ],
+      "typeVersion": 1,
+      "id": "221c84e3-e021-43c3-955e-4aa897a4cc00",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://allowview.s3-tastewp.com/wp-json/wp/v2/media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2080,
+        -96
+      ],
+      "id": "e917697a-701e-4484-8961-c76d81cb72c4",
+      "name": "Upload media",
+      "credentials": {
+        "wordpressApi": {
+          "id": "RnJuntU31PnaPzSM",
+          "name": "Wordpress account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/{{ $json.content.parts[0].text.replace(/ /g, '%20') }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1824,
+        -96
+      ],
+      "id": "d1da719f-5b69-4914-94ac-8c1c0102ecac",
+      "name": "call image generator"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the original full article text\nconst content = $('Markdown').first().json.content;\n\n// 2. Find all matches for [IMAGE: description]\n// Regex explanation: Look for literal \"[IMAGE:\", capturing anything until the next \"]\", global search\nconst regex = /\\[IMAGE:\\s*(.*?)\\]/g;\nconst matches = [...content.matchAll(regex)];\n\n// 3. Output a list (Array) for the Loop to iterate over\n// We return the full tag (to replace later) and the description (to use as a prompt)\nreturn matches.map(match => ({\n  placeholder: match[0],   // e.g., \"[IMAGE: A diagram of ETL]\"\n  prompt: match[1]         // e.g., \"A diagram of ETL\"\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1856,
+        160
+      ],
+      "id": "adb5387f-d751-4ed6-8a2a-d0b38af971c4",
+      "name": "extract image placeholders"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2064,
+        160
+      ],
+      "id": "b33d2692-f611-4876-a395-40eb22a4d31b",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://allowview.s3-tastewp.com/wp-json/wp/v2/media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2528,
+        176
+      ],
+      "id": "57201780-e63f-41de-952c-efac4139b2c7",
+      "name": "Upload media1",
+      "credentials": {
+        "wordpressApi": {
+          "id": "RnJuntU31PnaPzSM",
+          "name": "Wordpress account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/{{ $json.prompt.replace(/ /g, '%20') }}?width=1024&height=512\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2304,
+        176
+      ],
+      "id": "c81b256e-1e35-4e77-b1af-41f94e114d0b",
+      "name": "Gen Inline"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ed576d88-3a74-4c99-8534-76262f9b9345",
+              "name": "new_image_url",
+              "value": "={{ $json.source_url }}",
+              "type": "string"
+            },
+            {
+              "id": "8b65a4d6-058c-4174-86d0-8f982ad3cb21",
+              "name": "placeholder",
+              "value": "={{ $('Loop Over Items').item.json.placeholder }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2752,
+        176
+      ],
+      "id": "3ce9fbb7-b6ba-4bdf-bf00-b9bef6a3fb04",
+      "name": "Keep Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the original text again\nlet content = $('Markdown').first().json.content;\n\n// 2. Get the list of processed images (from the Loop)\nconst updates = $input.all();\n\n// 3. Loop through and replace\nupdates.forEach(item => {\n  const data = item.json;\n  \n  // Only replace if we actually got a URL\n  if (data.new_image_url && data.placeholder) {\n     // Create HTML tag\n     const imgHtml = `<figure><img src=\"${data.new_image_url}\" alt=\"${data.placeholder}\" style=\"width:100%; border-radius:8px; margin: 20px 0;\"></figure>`;\n     \n     // Perform replacement\n     content = content.replace(data.placeholder, imgHtml);\n  }\n});\n\n// 4. Return the Final Article\nreturn { final_content: content };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        448
+      ],
+      "id": "3d1b89a5-873d-49ca-a7f5-297a52b6c5b2",
+      "name": "Swap Tags"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Global Keyword",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run competitor_analysis.py": {
+      "main": [
+        [
+          {
+            "node": "convert to json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "convert to json": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Format for WP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for WP": {
+      "main": [
+        [
+          {
+            "node": "Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Global Keyword": {
+      "main": [
+        [
+          {
+            "node": "Run competitor_analysis.py",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markdown": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "call image generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload media": {
+      "main": [
+        [
+          {
+            "node": "extract image placeholders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "call image generator": {
+      "main": [
+        [
+          {
+            "node": "Upload media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "extract image placeholders": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Swap Tags",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gen Inline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gen Inline": {
+      "main": [
+        [
+          {
+            "node": "Upload media1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload media1": {
+      "main": [
+        [
+          {
+            "node": "Keep Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Data": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Swap Tags": {
+      "main": [
+        [
+          {
+            "node": "Save as draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "56cde59e-99ae-41ff-a6fd-7477738a1a09",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "324944c5c87f16a0db4f440e7f493b5c9642bc0e37e8ddc286c7faa46449262f"
+  },
+  "id": "ziMB0FIuXSzfVLwZeLc_1",
+  "tags": []
+}
